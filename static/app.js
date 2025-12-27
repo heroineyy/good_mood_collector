@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loadItems();
     loadCategories();
     loadBadges();
+    loadHeatmap();
 });
 
 // 加载统计信息
@@ -503,5 +504,109 @@ function showWishRevealModal(unlockedBadges, revealedWish) {
 // 关闭愿望弹出模态框
 function closeWishRevealModal() {
     document.getElementById('wishRevealModal').style.display = 'none';
+}
+
+// 加载打卡热力图
+async function loadHeatmap() {
+    try {
+        const response = await fetch(`${API_BASE}/checkins`);
+        const data = await response.json();
+        
+        if (data.check_ins) {
+            renderHeatmap(data.check_ins);
+        }
+    } catch (error) {
+        console.error('加载打卡数据失败:', error);
+    }
+}
+
+// 渲染热力图
+function renderHeatmap(checkIns) {
+    const container = document.getElementById('heatmapContainer');
+    
+    // 生成最近一年的日期
+    const today = new Date();
+    const oneYearAgo = new Date(today);
+    oneYearAgo.setFullYear(today.getFullYear() - 1);
+    
+    // 计算需要显示的天数（最近365天）
+    const days = [];
+    const counts = Object.values(checkIns);
+    const maxCount = counts.length > 0 ? Math.max(...counts, 1) : 1; // 最大打卡次数
+    
+    for (let i = 364; i >= 0; i--) {
+        const date = new Date(today);
+        date.setDate(date.getDate() - i);
+        const dateStr = date.toISOString().split('T')[0];
+        const count = checkIns[dateStr] || 0;
+        days.push({ date: dateStr, count: count });
+    }
+    
+    // 按周分组（53周）
+    const weeks = [];
+    for (let i = 0; i < days.length; i += 7) {
+        weeks.push(days.slice(i, i + 7));
+    }
+    
+    // 生成HTML
+    let html = '<div class="heatmap-grid">';
+    
+    // 星期标签
+    html += '<div class="heatmap-week-labels">';
+    html += '<div></div>'; // 空单元格
+    const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+    for (let i = 0; i < 7; i++) {
+        html += `<div class="week-label">${weekDays[i]}</div>`;
+    }
+    html += '</div>';
+    
+    // 月份标签和日期格子
+    let currentMonth = -1;
+    weeks.forEach((week, weekIndex) => {
+        if (week.length > 0) {
+            const firstDate = new Date(week[0].date);
+            const month = firstDate.getMonth();
+            
+            html += '<div class="heatmap-week">';
+            
+            // 月份标签（只在月初显示）
+            if (month !== currentMonth) {
+                currentMonth = month;
+                html += `<div class="month-label">${firstDate.getMonth() + 1}月</div>`;
+            } else {
+                html += '<div class="month-label"></div>';
+            }
+            
+            // 日期格子
+            week.forEach(day => {
+                const intensity = day.count > 0 ? Math.min(day.count / maxCount, 1) : 0;
+                const level = Math.floor(intensity * 4); // 0-4级
+                const levelClass = `level-${level}`;
+                const title = `${day.date}\n打卡${day.count}次`;
+                
+                html += `<div class="heatmap-day ${levelClass}" title="${title}"></div>`;
+            });
+            
+            // 补齐空位
+            for (let i = week.length; i < 7; i++) {
+                html += '<div class="heatmap-day empty"></div>';
+            }
+            
+            html += '</div>';
+        }
+    });
+    
+    html += '</div>';
+    
+    // 图例
+    html += '<div class="heatmap-legend">';
+    html += '<span>较少</span>';
+    for (let i = 0; i <= 4; i++) {
+        html += `<div class="heatmap-day level-${i}"></div>`;
+    }
+    html += '<span>较多</span>';
+    html += '</div>';
+    
+    container.innerHTML = html;
 }
 

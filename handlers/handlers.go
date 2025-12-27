@@ -2,6 +2,10 @@ package handlers
 
 import (
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"math/rand"
 	"net/http"
 	"os"
@@ -20,6 +24,28 @@ var db *gorm.DB
 // InitHandlers 初始化handlers
 func InitHandlers(database *gorm.DB) {
 	db = database
+}
+
+// recordCheckIn 记录打卡
+func recordCheckIn(checkTime time.Time) {
+	// 只取日期部分
+	dateOnly := time.Date(checkTime.Year(), checkTime.Month(), checkTime.Day(), 0, 0, 0, 0, checkTime.Location())
+	
+	var checkIn models.CheckIn
+	result := db.Where("date = ?", dateOnly).First(&checkIn)
+	
+	if result.Error != nil {
+		// 不存在，创建新记录
+		checkIn = models.CheckIn{
+			Date:  dateOnly,
+			Count: 1,
+		}
+		db.Create(&checkIn)
+	} else {
+		// 存在，增加计数
+		checkIn.Count++
+		db.Save(&checkIn)
+	}
 }
 
 // checkAndUnlockBadges 检查并解锁勋章，返回新解锁的勋章和弹出的愿望
@@ -112,6 +138,9 @@ func AddHappyItem(c *gin.Context) {
 	
 	stats.LastActiveDate = now
 	db.Save(&stats)
+
+	// 记录打卡
+	recordCheckIn(now)
 
 	// 检查并解锁勋章
 	unlockedBadges, revealedWish := checkAndUnlockBadges(stats.TotalPoints)
@@ -293,7 +322,37 @@ func UploadImage(c *gin.Context) {
 	filename := fmt.Sprintf("%d_%s", timestamp, file.Filename)
 	fullPath := filepath.Join(uploadDir, filename)
 
-	// 保存文件
+	// 先保存到临时文件以验证
+	src, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无法打开文件"})
+		return
+	}
+	defer src.Close()
+
+	// 验证图片是否有效
+	_, format, err := image.DecodeConfig(src)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的图片文件，请上传有效的图片格式"})
+		return
+	}
+
+	// 检查格式是否支持
+	supportedFormats := []string{"jpeg", "jpg", "png", "gif"}
+	isSupported := false
+	for _, f := range supportedFormats {
+		if format == f {
+			isSupported = true
+			break
+		}
+	}
+	if !isSupported {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的图片格式: " + format})
+		return
+	}
+
+	// 重新打开文件以保存
+	src.Close()
 	if err := c.SaveUploadedFile(file, fullPath); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存文件失败: " + err.Error()})
 		return
@@ -388,5 +447,26 @@ func CompleteWish(c *gin.Context) {
 		"message": "愿望已完成！",
 		"wish":    wish,
 	})
+}
+
+// GetCheckIns 获取打卡数据（用于热力图）
+func GetCheckIns(c *gin.Context) {
+	// 获取最近一年的打卡数据
+	oneYearAgo := time.Now().AddDate(-1, 0, 0)
+	
+	var checkIns []models.CheckIn
+	if err := db.Where("date >= ?", oneYearAgo).Order("date ASC").Find(&checkIns).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	// 转换为日期字符串和次数的映射
+	checkInMap := make(map[string]int)
+	for _, checkIn := range checkIns {
+		dateStr := checkIn.Date.Format("2006-01-02")
+		checkInMap[dateStr] = checkIn.Count
+	}
+
+	c.JSON(http.StatusOK, gin.H{"check_ins": checkInMap})
 }
 

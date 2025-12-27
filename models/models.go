@@ -65,6 +65,15 @@ type Wish struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// CheckIn 打卡记录
+type CheckIn struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	Date      time.Time `json:"date" gorm:"uniqueIndex:idx_date"`      // 打卡日期（只存储日期部分）
+	Count     int       `json:"count" gorm:"default:1"`               // 当天打卡次数
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // InitDB 初始化数据库
 func InitDB() (*gorm.DB, error) {
 	db, err := gorm.Open(sqlite.Open("good_mood.db"), &gorm.Config{})
@@ -73,7 +82,7 @@ func InitDB() (*gorm.DB, error) {
 	}
 
 	// 自动迁移
-	err = db.AutoMigrate(&HappyItem{}, &Reward{}, &UserStats{}, &Badge{}, &Wish{})
+	err = db.AutoMigrate(&HappyItem{}, &Reward{}, &UserStats{}, &Badge{}, &Wish{}, &CheckIn{})
 	if err != nil {
 		return nil, err
 	}

@@ -57,6 +57,7 @@ func main() {
 		api.POST("/wishes", handlers.AddWish)               // 添加愿望
 		api.DELETE("/wishes/:id", handlers.DeleteWish)      // 删除愿望
 		api.POST("/wishes/:id/complete", handlers.CompleteWish) // 完成愿望
+		api.GET("/checkins", handlers.GetCheckIns)          // 获取打卡数据
 	}
 
 	// 启动服务器
