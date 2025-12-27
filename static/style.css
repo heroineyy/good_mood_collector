@@ -806,6 +806,9 @@ body {
 .heatmap-container {
     overflow-x: auto;
     width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
 }
 
 .heatmap-grid-horizontal {
@@ -813,6 +816,7 @@ body {
     flex-direction: column;
     gap: 2px;
     min-width: fit-content;
+    margin: 0 auto;
 }
 
 .heatmap-months-row {

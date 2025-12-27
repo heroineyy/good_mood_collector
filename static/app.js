@@ -576,34 +576,44 @@ function renderHeatmap(checkIns) {
     html += '<div class="heatmap-months-row">';
     html += '<div class="week-label-space"></div>'; // 星期标签占位
     
-    // 计算每个月份的开始和结束周索引
+    // 计算每个月份的开始和结束周索引（避免重复）
     const monthRanges = [];
-    let currentMonth = -1;
+    const seenMonths = new Set(); // 用于跟踪已处理的月份，避免重复
+    
+    let currentMonth = null;
     let monthStartIndex = 0;
     
     weeks.forEach((week, weekIndex) => {
         if (week.length > 0) {
             const firstDate = new Date(week[0].date);
+            const year = firstDate.getFullYear();
             const month = firstDate.getMonth();
+            const monthKey = `${year}-${month}`;
             
-            if (month !== currentMonth) {
-                // 如果月份变化，保存上一个月份的范围
-                if (currentMonth !== -1) {
+            // 如果是新月份且之前没处理过
+            if (currentMonth !== monthKey && !seenMonths.has(monthKey)) {
+                // 如果之前有月份，先保存它
+                if (currentMonth !== null) {
+                    const prevMonth = parseInt(currentMonth.split('-')[1]);
                     monthRanges.push({
-                        month: currentMonth,
+                        month: prevMonth,
                         startIndex: monthStartIndex,
                         endIndex: weekIndex
                     });
                 }
-                currentMonth = month;
+                
+                currentMonth = monthKey;
                 monthStartIndex = weekIndex;
+                seenMonths.add(monthKey);
             }
         }
     });
-    // 最后一个月份
-    if (currentMonth !== -1) {
+    
+    // 保存最后一个月份
+    if (currentMonth !== null) {
+        const lastMonth = parseInt(currentMonth.split('-')[1]);
         monthRanges.push({
-            month: currentMonth,
+            month: lastMonth,
             startIndex: monthStartIndex,
             endIndex: weeks.length
         });
