@@ -1,0 +1,507 @@
+const API_BASE = '/api';
+
+// 页面加载时初始化
+document.addEventListener('DOMContentLoaded', () => {
+    loadStats();
+    loadItems();
+    loadCategories();
+    loadBadges();
+});
+
+// 加载统计信息
+async function loadStats() {
+    try {
+        const response = await fetch(`${API_BASE}/stats`);
+        const stats = await response.json();
+        
+        document.getElementById('totalItems').textContent = stats.total_items || 0;
+        document.getElementById('totalPoints').textContent = stats.total_points || 0;
+        document.getElementById('streakDays').textContent = stats.streak_days || 0;
+    } catch (error) {
+        console.error('加载统计失败:', error);
+    }
+}
+
+// 加载美好事物列表
+async function loadItems(category = '') {
+    try {
+        const url = category ? `${API_BASE}/items?category=${encodeURIComponent(category)}` : `${API_BASE}/items`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        const container = document.getElementById('itemsContainer');
+        
+        if (!data.items || data.items.length === 0) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">🌸</div>
+                    <p>还没有收集美好事物呢~</p>
+                    <p style="margin-top: 10px; color: #999;">点击上方按钮开始收集吧！</p>
+                </div>
+            `;
+            return;
+        }
+        
+        container.innerHTML = data.items.map(item => createItemCard(item)).join('');
+    } catch (error) {
+        console.error('加载列表失败:', error);
+        document.getElementById('itemsContainer').innerHTML = '<div class="loading">加载失败，请刷新重试</div>';
+    }
+}
+
+// 创建物品卡片
+function createItemCard(item) {
+    const imageDisplay = item.image_url 
+        ? `<img src="${item.image_url}" alt="${item.title}" class="item-image" onerror="this.parentElement.innerHTML='<div class=\'item-image\' style=\'display:flex;align-items:center;justify-content:center;font-size:3em;\'>✨</div>'">`
+        : `<div class="item-image" style="display:flex;align-items:center;justify-content:center;font-size:3em;">✨</div>`;
+    
+    return `
+        <div class="item-card">
+            ${imageDisplay}
+            <div class="item-content">
+                <div class="item-title">${escapeHtml(item.title)}</div>
+                ${item.description ? `<div class="item-description">${escapeHtml(item.description)}</div>` : ''}
+                <div class="item-meta">
+                    <span class="item-category">${escapeHtml(item.category || '未分类')}</span>
+                    <div class="item-actions">
+                        <span class="mood-points">💖 ${item.mood_points || 0}</span>
+                        <button class="like-btn" onclick="likeItem(${item.id})" title="点赞">👍</button>
+                        <button class="delete-btn" onclick="deleteItem(${item.id})" title="删除">🗑️</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+// 处理图片选择
+function handleImageSelect(event) {
+    const file = event.target.files[0];
+    if (file) {
+        // 显示预览
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const preview = document.getElementById('imagePreview');
+            const previewImg = document.getElementById('previewImg');
+            previewImg.src = e.target.result;
+            preview.style.display = 'block';
+        };
+        reader.readAsDataURL(file);
+        
+        // 清空URL输入
+        document.getElementById('itemImageURL').value = '';
+    }
+}
+
+// 添加美好事物
+async function addItem(event) {
+    event.preventDefault();
+    
+    const title = document.getElementById('itemTitle').value;
+    const description = document.getElementById('itemDescription').value;
+    const category = document.getElementById('itemCategory').value;
+    const tags = document.getElementById('itemTags').value;
+    const imageFile = document.getElementById('itemImageFile').files[0];
+    const imageURL = document.getElementById('itemImageURL').value;
+    
+    let finalImageURL = imageURL;
+    
+    // 如果选择了文件，先上传文件
+    if (imageFile) {
+        try {
+            const formData = new FormData();
+            formData.append('image', imageFile);
+            
+            const uploadResponse = await fetch(`${API_BASE}/upload`, {
+                method: 'POST',
+                body: formData
+            });
+            
+            const uploadData = await uploadResponse.json();
+            if (uploadResponse.ok) {
+                finalImageURL = uploadData.url;
+            } else {
+                alert('图片上传失败: ' + (uploadData.error || '未知错误'));
+                return;
+            }
+        } catch (error) {
+            console.error('图片上传失败:', error);
+            alert('图片上传失败，请重试');
+            return;
+        }
+    }
+    
+    const item = {
+        title: title,
+        description: description,
+        image_url: finalImageURL,
+        category: category,
+        tags: tags
+    };
+    
+    try {
+        const response = await fetch(`${API_BASE}/items`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(item)
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showReward(`✨ 添加成功！获得 ${data.reward.points} 积分！`);
+            closeAddModal();
+            document.getElementById('addForm').reset();
+            document.getElementById('imagePreview').style.display = 'none';
+            loadStats();
+            loadItems();
+            
+            // 检查是否有新解锁的勋章
+            if (data.unlocked_badges && data.unlocked_badges.length > 0) {
+                setTimeout(() => {
+                    showWishRevealModal(data.unlocked_badges, data.revealed_wish);
+                }, 500);
+            }
+        } else {
+            alert('添加失败: ' + (data.error || '未知错误'));
+        }
+    } catch (error) {
+        console.error('添加失败:', error);
+        alert('添加失败，请重试');
+    }
+}
+
+// 点赞
+async function likeItem(id) {
+    try {
+        const response = await fetch(`${API_BASE}/items/${id}/like`, {
+            method: 'POST'
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showReward(`👍 点赞成功！获得 ${data.reward.points} 积分！`);
+            loadStats();
+            loadItems();
+            
+            // 检查是否有新解锁的勋章
+            if (data.unlocked_badges && data.unlocked_badges.length > 0) {
+                setTimeout(() => {
+                    showWishRevealModal(data.unlocked_badges, data.revealed_wish);
+                }, 500);
+            }
+        }
+    } catch (error) {
+        console.error('点赞失败:', error);
+    }
+}
+
+// 删除物品
+async function deleteItem(id) {
+    if (!confirm('确定要删除这个美好事物吗？')) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/items/${id}`, {
+            method: 'DELETE'
+        });
+        
+        if (response.ok) {
+            loadStats();
+            loadItems();
+        }
+    } catch (error) {
+        console.error('删除失败:', error);
+    }
+}
+
+// 加载分类
+async function loadCategories() {
+    try {
+        const response = await fetch(`${API_BASE}/categories`);
+        const data = await response.json();
+        
+        const container = document.getElementById('categoryFilters');
+        if (data.categories && data.categories.length > 0) {
+            container.innerHTML = data.categories.map(cat => 
+                `<button class="filter-btn" onclick="filterByCategory('${escapeHtml(cat)}')">${escapeHtml(cat)}</button>`
+            ).join('');
+        }
+    } catch (error) {
+        console.error('加载分类失败:', error);
+    }
+}
+
+// 按分类筛选
+function filterByCategory(category) {
+    // 更新按钮状态
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.textContent.trim() === category || (category === '' && btn.textContent.trim() === '全部')) {
+            btn.classList.add('active');
+        }
+    });
+    
+    loadItems(category);
+}
+
+// 显示添加模态框
+function showAddModal() {
+    document.getElementById('addModal').style.display = 'block';
+}
+
+// 关闭添加模态框
+function closeAddModal() {
+    document.getElementById('addModal').style.display = 'none';
+    // 重置表单和预览
+    document.getElementById('addForm').reset();
+    document.getElementById('imagePreview').style.display = 'none';
+    document.getElementById('previewImg').src = '';
+}
+
+// 点击模态框外部关闭
+window.onclick = function(event) {
+    const modals = ['addModal', 'badgesModal', 'wishesModal', 'wishRevealModal'];
+    modals.forEach(modalId => {
+        const modal = document.getElementById(modalId);
+        if (event.target == modal) {
+            if (modalId === 'addModal') closeAddModal();
+            else if (modalId === 'badgesModal') closeBadgesModal();
+            else if (modalId === 'wishesModal') closeWishesModal();
+            else if (modalId === 'wishRevealModal') closeWishRevealModal();
+        }
+    });
+}
+
+// 显示奖励提示
+function showReward(message) {
+    const toast = document.getElementById('rewardToast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    
+    setTimeout(() => {
+        toast.classList.remove('show');
+    }, 3000);
+}
+
+// HTML转义
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// 加载勋章
+async function loadBadges() {
+    try {
+        const response = await fetch(`${API_BASE}/badges`);
+        const data = await response.json();
+        
+        if (data.badges) {
+            // 可以在这里更新勋章显示，如果需要的话
+        }
+    } catch (error) {
+        console.error('加载勋章失败:', error);
+    }
+}
+
+// 显示勋章模态框
+function showBadgesModal() {
+    document.getElementById('badgesModal').style.display = 'block';
+    loadBadgesList();
+}
+
+// 关闭勋章模态框
+function closeBadgesModal() {
+    document.getElementById('badgesModal').style.display = 'none';
+}
+
+// 加载勋章列表
+async function loadBadgesList() {
+    try {
+        const response = await fetch(`${API_BASE}/badges`);
+        const data = await response.json();
+        
+        const container = document.getElementById('badgesContainer');
+        if (!data.badges || data.badges.length === 0) {
+            container.innerHTML = '<div class="empty-state">暂无勋章</div>';
+            return;
+        }
+        
+        container.innerHTML = data.badges.map(badge => `
+            <div class="badge-card ${badge.unlocked ? 'unlocked' : 'locked'}">
+                <div class="badge-icon">${badge.icon || '🏆'}</div>
+                <div class="badge-info">
+                    <div class="badge-name">${escapeHtml(badge.name)}</div>
+                    <div class="badge-desc">${escapeHtml(badge.description)}</div>
+                    ${badge.unlocked && badge.unlocked_at ? `<div class="badge-time">解锁于 ${new Date(badge.unlocked_at).toLocaleDateString()}</div>` : ''}
+                </div>
+            </div>
+        `).join('');
+    } catch (error) {
+        console.error('加载勋章失败:', error);
+    }
+}
+
+// 显示愿望清单模态框
+function showWishesModal() {
+    document.getElementById('wishesModal').style.display = 'block';
+    switchWishTab('pending');
+}
+
+// 关闭愿望清单模态框
+function closeWishesModal() {
+    document.getElementById('wishesModal').style.display = 'none';
+}
+
+// 切换愿望标签页
+let currentWishTab = 'pending';
+function switchWishTab(type, element) {
+    currentWishTab = type;
+    document.querySelectorAll('.wish-tab').forEach(tab => {
+        tab.classList.remove('active');
+    });
+    if (element) {
+        element.classList.add('active');
+    }
+    loadWishes(type);
+}
+
+// 加载愿望列表
+async function loadWishes(type = 'pending') {
+    try {
+        const url = type === 'all' ? `${API_BASE}/wishes` : `${API_BASE}/wishes?type=${type}`;
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        const container = document.getElementById('wishesContainer');
+        if (!data.wishes || data.wishes.length === 0) {
+            container.innerHTML = '<div class="empty-state">暂无愿望</div>';
+            return;
+        }
+        
+        container.innerHTML = data.wishes.map(wish => `
+            <div class="wish-item">
+                <div class="wish-content">${escapeHtml(wish.content)}</div>
+                <div class="wish-actions">
+                    ${wish.type === 'revealed' ? `<button class="complete-wish-btn" onclick="completeWish(${wish.id})">完成</button>` : ''}
+                    <button class="delete-wish-btn" onclick="deleteWish(${wish.id})">删除</button>
+                </div>
+            </div>
+        `).join('');
+    } catch (error) {
+        console.error('加载愿望失败:', error);
+    }
+}
+
+// 添加愿望
+async function addWish() {
+    const input = document.getElementById('newWishInput');
+    const content = input.value.trim();
+    
+    if (!content) {
+        alert('请输入愿望内容');
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/wishes`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ content: content })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            input.value = '';
+            loadWishes(currentWishTab);
+        } else {
+            alert('添加失败: ' + (data.error || '未知错误'));
+        }
+    } catch (error) {
+        console.error('添加愿望失败:', error);
+        alert('添加失败，请重试');
+    }
+}
+
+// 删除愿望
+async function deleteWish(id) {
+    if (!confirm('确定要删除这个愿望吗？')) {
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/wishes/${id}`, {
+            method: 'DELETE'
+        });
+        
+        if (response.ok) {
+            loadWishes(currentWishTab);
+        }
+    } catch (error) {
+        console.error('删除愿望失败:', error);
+    }
+}
+
+// 完成愿望
+async function completeWish(id) {
+    try {
+        const response = await fetch(`${API_BASE}/wishes/${id}/complete`, {
+            method: 'POST'
+        });
+        
+        if (response.ok) {
+            showReward('🎉 愿望已完成！');
+            loadWishes(currentWishTab);
+        }
+    } catch (error) {
+        console.error('完成愿望失败:', error);
+    }
+}
+
+// 显示愿望弹出模态框
+function showWishRevealModal(unlockedBadges, revealedWish) {
+    const modal = document.getElementById('wishRevealModal');
+    const badgesContainer = document.getElementById('unlockedBadges');
+    const wishContainer = document.getElementById('revealedWish');
+    
+    // 显示解锁的勋章
+    if (unlockedBadges && unlockedBadges.length > 0) {
+        badgesContainer.innerHTML = unlockedBadges.map(badge => `
+            <div class="unlocked-badge-item">
+                <div class="unlocked-badge-icon">${badge.icon || '🏆'}</div>
+                <div class="unlocked-badge-name">${escapeHtml(badge.name)}</div>
+            </div>
+        `).join('');
+    } else {
+        badgesContainer.innerHTML = '';
+    }
+    
+    // 显示弹出的愿望
+    if (revealedWish) {
+        wishContainer.innerHTML = `
+            <div class="revealed-wish-content">
+                <div class="revealed-wish-label">🎁 你的愿望：</div>
+                <div class="revealed-wish-text">${escapeHtml(revealedWish.content)}</div>
+            </div>
+        `;
+    } else {
+        wishContainer.innerHTML = '';
+    }
+    
+    modal.style.display = 'block';
+    loadBadges(); // 刷新勋章列表
+}
+
+// 关闭愿望弹出模态框
+function closeWishRevealModal() {
+    document.getElementById('wishRevealModal').style.display = 'none';
+}
+

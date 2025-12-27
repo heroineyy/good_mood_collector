@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>好心情收集器 ✨</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- 头部 -->
+        <header class="header">
+            <h1 class="title">🍰 好心情收集器 ✨</h1>
+            <p class="subtitle">收集一切美好的事物，让每一天都充满阳光</p>
+        </header>
+
+        <!-- 统计卡片 -->
+        <div class="stats-container">
+            <div class="stat-card">
+                <div class="stat-icon">📦</div>
+                <div class="stat-value" id="totalItems">0</div>
+                <div class="stat-label">收集的美好</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">⭐</div>
+                <div class="stat-value" id="totalPoints">0</div>
+                <div class="stat-label">总积分</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon">🔥</div>
+                <div class="stat-value" id="streakDays">0</div>
+                <div class="stat-label">连续天数</div>
+            </div>
+        </div>
+
+        <!-- 功能按钮 -->
+        <div class="add-section" style="display: flex; gap: 15px; justify-content: center; flex-wrap: wrap;">
+            <button class="add-btn" onclick="showAddModal()">
+                <span class="btn-icon">➕</span>
+                添加美好事物
+            </button>
+            <button class="add-btn" onclick="showBadgesModal()" style="background: linear-gradient(135deg, #ffd700 0%, #ffed4e 100%);">
+                <span class="btn-icon">🏆</span>
+                我的勋章
+            </button>
+            <button class="add-btn" onclick="showWishesModal()" style="background: linear-gradient(135deg, #9b59b6 0%, #bb8fce 100%);">
+                <span class="btn-icon">✨</span>
+                愿望清单
+            </button>
+        </div>
+
+        <!-- 分类筛选 -->
+        <div class="filter-section">
+            <button class="filter-btn active" onclick="filterByCategory('')">全部</button>
+            <div id="categoryFilters"></div>
+        </div>
+
+        <!-- 美好事物列表 -->
+        <div class="items-container" id="itemsContainer">
+            <div class="loading">加载中...</div>
+        </div>
+
+        <!-- 奖励提示 -->
+        <div id="rewardToast" class="reward-toast"></div>
+    </div>
+
+    <!-- 勋章模态框 -->
+    <div id="badgesModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeBadgesModal()">&times;</span>
+            <h2>🏆 我的勋章</h2>
+            <div id="badgesContainer" class="badges-container">
+                <div class="loading">加载中...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 愿望清单模态框 -->
+    <div id="wishesModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeWishesModal()">&times;</span>
+            <h2>✨ 愿望清单</h2>
+            <div class="wish-tabs">
+                <button class="wish-tab active" onclick="switchWishTab('pending', this)">待实现</button>
+                <button class="wish-tab" onclick="switchWishTab('revealed', this)">已弹出</button>
+                <button class="wish-tab" onclick="switchWishTab('completed', this)">已完成</button>
+            </div>
+            <div class="wish-add-section">
+                <input type="text" id="newWishInput" placeholder="输入你的愿望..." style="flex: 1; padding: 10px; border: 2px solid #f0f0f0; border-radius: 10px;">
+                <button class="add-wish-btn" onclick="addWish()">添加</button>
+            </div>
+            <div id="wishesContainer" class="wishes-container">
+                <div class="loading">加载中...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 愿望弹出模态框 -->
+    <div id="wishRevealModal" class="modal wish-reveal-modal">
+        <div class="modal-content wish-reveal-content">
+            <div class="wish-reveal-animation">
+                <div class="sparkle">✨</div>
+                <div class="sparkle">⭐</div>
+                <div class="sparkle">💫</div>
+            </div>
+            <h2 class="wish-reveal-title">🎉 解锁新勋章！</h2>
+            <div id="unlockedBadges" class="unlocked-badges"></div>
+            <div id="revealedWish" class="revealed-wish"></div>
+            <button class="submit-btn" onclick="closeWishRevealModal()" style="margin-top: 20px;">太棒了！</button>
+        </div>
+    </div>
+
+    <!-- 添加模态框 -->
+    <div id="addModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeAddModal()">&times;</span>
+            <h2>添加美好事物 ✨</h2>
+            <form id="addForm" onsubmit="addItem(event)">
+                <div class="form-group">
+                    <label>标题</label>
+                    <input type="text" id="itemTitle" placeholder="例如：可爱的黄油小熊" required>
+                </div>
+                <div class="form-group">
+                    <label>描述</label>
+                    <textarea id="itemDescription" placeholder="描述一下为什么它让你感到美好..." rows="3"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>图片</label>
+                    <div style="display: flex; flex-direction: column; gap: 10px;">
+                        <input type="file" id="itemImageFile" accept="image/*" onchange="handleImageSelect(event)" style="padding: 8px; border: 2px solid #f0f0f0; border-radius: 10px; font-size: 0.9em;">
+                        <div style="color: #999; font-size: 0.85em; text-align: center;">或</div>
+                        <input type="url" id="itemImageURL" placeholder="输入图片URL（可选）">
+                    </div>
+                    <div id="imagePreview" style="margin-top: 10px; display: none;">
+                        <img id="previewImg" src="" alt="预览" style="max-width: 100%; max-height: 200px; border-radius: 10px; object-fit: cover;">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>分类</label>
+                    <input type="text" id="itemCategory" placeholder="例如：小蛋糕、小熊、风景" required>
+                </div>
+                <div class="form-group">
+                    <label>标签（用逗号分隔）</label>
+                    <input type="text" id="itemTags" placeholder="可爱,温暖,治愈">
+                </div>
+                <button type="submit" class="submit-btn">保存美好 ✨</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
+
