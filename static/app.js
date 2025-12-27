@@ -540,34 +540,60 @@ function renderHeatmap(checkIns) {
     const container = document.getElementById('heatmapContainer');
     if (!container) return;
     
-    // 生成最近一年的日期
     const today = new Date();
+    today.setHours(0, 0, 0, 0);
     
-    // 计算需要显示的天数（最近365天）
+    // 计算一年前的日期（从今天往前推365天）
+    const oneYearAgo = new Date(today);
+    oneYearAgo.setDate(oneYearAgo.getDate() - 364); // 包含今天共365天
+    
+    // 生成从一年前到今天的所有日期
     const days = [];
     const counts = Object.values(checkIns);
-    const maxCount = counts.length > 0 ? Math.max(...counts, 1) : 1; // 最大打卡次数
+    const maxCount = counts.length > 0 ? Math.max(...counts, 1) : 1;
     
-    for (let i = 364; i >= 0; i--) {
-        const date = new Date(today);
-        date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
+    const currentDate = new Date(oneYearAgo);
+    while (currentDate <= today) {
+        const dateStr = currentDate.toISOString().split('T')[0];
         const count = checkIns[dateStr] || 0;
-        days.push({ date: dateStr, count: count, dayOfWeek: date.getDay() });
+        days.push({ 
+            date: dateStr, 
+            count: count, 
+            dayOfWeek: currentDate.getDay(),
+            dateObj: new Date(currentDate)
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
     }
     
-    // 按周分组（53周）
+    // 找到一年前第一天是星期几，补齐前面的空位，使今天在最后一行最后一列
+    const firstDayOfWeek = oneYearAgo.getDay();
     const weeks = [];
-    for (let i = 0; i < days.length; i += 7) {
-        weeks.push(days.slice(i, i + 7));
+    
+    // 如果第一天不是星期日，需要补齐前面的空位
+    if (firstDayOfWeek > 0) {
+        const firstWeek = [];
+        for (let i = 0; i < firstDayOfWeek; i++) {
+            firstWeek.push(null); // 空位
+        }
+        // 添加第一周剩余的天数
+        const firstWeekDays = days.slice(0, 7 - firstDayOfWeek);
+        firstWeek.push(...firstWeekDays);
+        weeks.push(firstWeek);
     }
     
-    // 计算自适应格子大小
-    // 先获取父容器宽度，如果获取不到则使用默认值
-    const parentContainer = container.parentElement;
-    const containerWidth = parentContainer ? parentContainer.offsetWidth : (window.innerWidth - 80);
-    const availableWidth = containerWidth - 60; // 减去星期标签和边距
-    const daySize = Math.max(8, Math.min(12, Math.floor(availableWidth / 53))); // 8-12px之间自适应
+    // 按周分组剩余的天数
+    const startIndex = firstDayOfWeek > 0 ? 7 - firstDayOfWeek : 0;
+    for (let i = startIndex; i < days.length; i += 7) {
+        const week = days.slice(i, i + 7);
+        // 确保每周都是7天
+        while (week.length < 7) {
+            week.push(null); // 补齐空位
+        }
+        weeks.push(week);
+    }
+    
+    // 计算自适应格子大小（固定大小，保持方正）
+    const daySize = 11; // 固定11px，保持方正
     
     // 生成HTML
     let html = '<div class="heatmap-grid-horizontal">';
@@ -576,35 +602,31 @@ function renderHeatmap(checkIns) {
     html += '<div class="heatmap-months-row">';
     html += '<div class="week-label-space"></div>'; // 星期标签占位
     
-    // 计算每个月份的开始和结束周索引（避免重复）
+    // 计算每个月份的开始和结束周索引
     const monthRanges = [];
-    const seenMonths = new Set(); // 用于跟踪已处理的月份，避免重复
-    
     let currentMonth = null;
-    let monthStartIndex = 0;
+    let monthStartWeek = 0;
     
     weeks.forEach((week, weekIndex) => {
-        if (week.length > 0) {
-            const firstDate = new Date(week[0].date);
-            const year = firstDate.getFullYear();
-            const month = firstDate.getMonth();
+        // 找到这一周中第一个有数据的日期
+        const firstDay = week.find(d => d !== null);
+        if (firstDay) {
+            const month = firstDay.dateObj.getMonth();
+            const year = firstDay.dateObj.getFullYear();
             const monthKey = `${year}-${month}`;
             
-            // 如果是新月份且之前没处理过
-            if (currentMonth !== monthKey && !seenMonths.has(monthKey)) {
-                // 如果之前有月份，先保存它
+            if (currentMonth !== monthKey) {
+                // 如果之前有月份，保存它
                 if (currentMonth !== null) {
                     const prevMonth = parseInt(currentMonth.split('-')[1]);
                     monthRanges.push({
                         month: prevMonth,
-                        startIndex: monthStartIndex,
-                        endIndex: weekIndex
+                        startWeek: monthStartWeek,
+                        endWeek: weekIndex
                     });
                 }
-                
                 currentMonth = monthKey;
-                monthStartIndex = weekIndex;
-                seenMonths.add(monthKey);
+                monthStartWeek = weekIndex;
             }
         }
     });
@@ -614,15 +636,22 @@ function renderHeatmap(checkIns) {
         const lastMonth = parseInt(currentMonth.split('-')[1]);
         monthRanges.push({
             month: lastMonth,
-            startIndex: monthStartIndex,
-            endIndex: weeks.length
+            startWeek: monthStartWeek,
+            endWeek: weeks.length
         });
     }
     
-    // 渲染月份标签
-    monthRanges.forEach(range => {
-        const monthWidth = (range.endIndex - range.startIndex) * (daySize + 2);
-        html += `<div class="month-label-top" style="width: ${monthWidth}px">${range.month + 1}月</div>`;
+    // 渲染月份标签（避免重叠，只在月初显示，且宽度足够时显示）
+    monthRanges.forEach((range, index) => {
+        const monthWidth = (range.endWeek - range.startWeek) * (daySize + 2);
+        // 只有宽度足够（至少能显示"X月"）才显示，避免重叠
+        const minWidth = 35; // 最小宽度，确保能显示"12月"
+        if (monthWidth >= minWidth) {
+            html += `<div class="month-label-top" style="width: ${monthWidth}px;">${range.month + 1}月</div>`;
+        } else {
+            // 如果宽度不够，不显示标签，避免重叠
+            html += `<div class="month-label-top" style="width: ${monthWidth}px;"></div>`;
+        }
     });
     
     html += '</div>';
@@ -634,10 +663,21 @@ function renderHeatmap(checkIns) {
         html += `<div class="week-label-vertical">${weekDays[dayOfWeek]}</div>`;
         
         weeks.forEach(week => {
-            const day = week.find(d => d.dayOfWeek === dayOfWeek);
+            const day = week[dayOfWeek];
             if (day) {
-                const intensity = day.count > 0 ? Math.min(day.count / maxCount, 1) : 0;
-                const level = Math.floor(intensity * 4); // 0-4级
+                // 优化颜色分级：1次=1级，2次=2级，3次=3级，4次及以上=4级
+                let level = 0;
+                if (day.count > 0) {
+                    if (day.count === 1) {
+                        level = 1;
+                    } else if (day.count === 2) {
+                        level = 2;
+                    } else if (day.count === 3) {
+                        level = 3;
+                    } else {
+                        level = 4;
+                    }
+                }
                 const levelClass = `level-${level}`;
                 const title = `${day.date}\n打卡${day.count}次`;
                 

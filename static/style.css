@@ -817,6 +817,7 @@ body {
     gap: 2px;
     min-width: fit-content;
     margin: 0 auto;
+    align-items: flex-start;
 }
 
 .heatmap-months-row {
@@ -839,6 +840,8 @@ body {
     padding-left: 2px;
     flex-shrink: 0;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .heatmap-week-row {
@@ -862,6 +865,7 @@ body {
     cursor: pointer;
     transition: transform 0.2s;
     flex-shrink: 0;
+    box-sizing: border-box;
 }
 
 .heatmap-day:hover {
@@ -876,19 +880,19 @@ body {
 }
 
 .heatmap-day.level-1 {
-    background: #c6e48b;
+    background: #dae8fc; /* 很浅的蓝色，表示1次打卡 */
 }
 
 .heatmap-day.level-2 {
-    background: #7bc96f;
+    background: #c6e48b; /* 浅绿色，表示2次打卡 */
 }
 
 .heatmap-day.level-3 {
-    background: #239a3b;
+    background: #7bc96f; /* 中绿色，表示3次打卡 */
 }
 
 .heatmap-day.level-4 {
-    background: #196127;
+    background: #239a3b; /* 深绿色，表示4次及以上打卡 */
 }
 
 .heatmap-day.empty {
